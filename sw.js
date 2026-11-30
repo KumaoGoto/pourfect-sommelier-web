@@ -1,7 +1,7 @@
-const VERSION = 'daba633e9a98';
+const VERSION = '4dbb90c9dec4';
 const PRECACHE = [
   './',
-  'v/daba633e9a98/app.css',
+  'v/4dbb90c9dec4/app.css',
   'assets/fonts/cormorant-italic.woff',
   'assets/fonts/cormorant.woff',
   'assets/fonts/shippori-500.woff',
@@ -15,9 +15,9 @@ const PRECACHE = [
   'assets/licenses/OFL-ShipporiMincho.txt',
   'assets/licenses/three.js-LICENSE.txt',
   'index.html',
-  'v/daba633e9a98/js/app.js',
-  'v/daba633e9a98/js/three.module.js',
-  'v/daba633e9a98/js/web.js',
+  'v/4dbb90c9dec4/js/app.js',
+  'v/4dbb90c9dec4/js/three.module.js',
+  'v/4dbb90c9dec4/js/web.js',
   'manifest.webmanifest',
   'privacy.html',
 ];
