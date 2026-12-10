@@ -96,6 +96,26 @@ const T = {
   judgeGap: 0.12,
   judgeHold: 0.45,
   toastLift: 0.02, toastIn: 0.42, toastHold: 0.16, toastOut: 0.5, toastGap: 0.0006, toastKick: 0.5,
+  mousseGain: 2.0,
+  mousseSp: [0.3, 1.5],
+  mousseSlow: 0.25,
+  mousseWall: 0.7,
+  mousseFirst: 0.8, mousseFirstMl: 20,
+  mousseTau: 1.1,
+  mousseDrain: 4,
+  mousseRim: 0.0006,
+  collarIn: 0.6,
+  perlTrains: [6, 5, 4],
+  perlRate: [8, 13],
+  perlV0: 0.035, perlAcc: 0.11,
+  perlSize: [0.0008, 0.0016],
+  plumeRate: 2.2,
+  plumeUp: 0.14,
+  streamFroth: 0.40,
+  fizzHiss: 0.22,
+  fizzPop: 0.24,
+  fizzFroth: 30,
+  fizzTail: 1.2,
   fov: 32,
   waveAmp: 0.0011,
 };
@@ -103,7 +123,9 @@ const WINES = {
   red:   { name:'赤',  sigma:[42,330,210],  scatter:[0.22,0.01,0.03], bottle:[0.74,0.90,0.74], glow:[0.040,0.105,0.050], glowA:0.26, inBottle:0.5, foam:[0.62,0.24,0.34], caustic:[1.0,0.10,0.14], dot:'#9b1d33', fill:'' },
   rose:  { name:'ロゼ', sigma:[1.8,17,19],   scatter:[0.30,0.10,0.10], bottle:[0.97,0.98,0.97], glow:[0.075,0.080,0.078], glowA:0.13, inBottle:1.4, foam:[0.95,0.72,0.74], caustic:[1.0,0.42,0.40], dot:'#e07a86', fill:'rose' },
   white: { name:'白',  sigma:[1.1,3.4,22],  scatter:[0.30,0.26,0.10], bottle:[0.96,0.98,0.95], glow:[0.075,0.082,0.072], glowA:0.13, inBottle:2.2, foam:[0.98,0.95,0.82], caustic:[1.0,0.86,0.42], dot:'#e3c86a', fill:'white' },
+  sparkling: { name:'スパークリング', sigma:[0.5,2.3,15], scatter:[0.36,0.30,0.13], bottle:[0.77,0.91,0.68], glow:[0.045,0.098,0.048], glowA:0.20, inBottle:2.6, foam:[0.98,0.94,0.83], caustic:[1.0,0.92,0.60], dot:'#f1e3a6', fill:'sparkling', fizz:1, bubble:[1.0,0.98,0.88] },
 };
+const DEV_WINE = DEV && !QS.has('gallery') && Object.prototype.hasOwnProperty.call(WINES, QS.get('wine') || '') ? QS.get('wine') : '';
 const GL = {
   bordeaux:{ name:'ボルドー',     stem:true,  bowlY:0.100, wall:0.0013, stemR:0.0042, footR:0.037, footH:0.004,
     inner:[[0,0],[0.018,0.002],[0.032,0.010],[0.040,0.024],[0.043,0.042],[0.042,0.062],[0.038,0.085],[0.0335,0.108],[0.031,0.122]] },
@@ -175,6 +197,25 @@ const COURSES = {
       [2, 'same'], [4, 'same'], [3, 'classic'], [2, 'weird'], [5, 'same'], [4, 'classic'],
       [6, 'same'], [3, 'weird'], [5, 'classic'], [6, 'classic'], [7, 'same'], [7, 'classic'],
     ] },
+  c3: { v: 1, first: 'white',
+    sets: {
+      classic: ['bordeaux','burgundy','flute','white','coupe','tumbler','stemless','port'],
+      weird: ['hourglass','martini','fishbowl','tube','flask','twin','saucer','wave', 'steps','trumpet','bicone','urn','trophy','snifter','bulb','tallv'],
+    },
+    flow: [
+      [2, 'same'], [3, 'same'], [2, ['flute','burgundy']], [4, 'same'], [3, 'weird'], [4, ['burgundy','flute','burgundy','flute']],
+      [6, 'same'], [5, 'classic'], [2, 'weird'], [6, ['white','white','bordeaux','bordeaux','burgundy','burgundy']], [7, 'same'], [7, 'classic'],
+    ] },
+  c4: { v: 1, first: 'bordeaux',
+    sets: {
+      classic: ['bordeaux','burgundy','flute','white','coupe','tumbler','stemless','port'],
+      weird: ['hourglass','martini','fishbowl','tube','flask','twin','saucer','wave', 'steps','trumpet','bicone','urn','trophy','snifter','bulb','tallv'],
+    },
+    flow: [
+      [2, 'same'], [3, 'same'], [2, ['coupe','coupe']], [4, 'classic'], [3, 'weird'], [4, ['flute','coupe','flute','coupe']],
+      [5, 'same'], [3, ['flute','coupe','white']], [2, 'weird'], [6, ['flute','flute','flute','flute','flute','flute']], [7, 'same'], [7, 'classic'],
+    ],
+    wine: [null, null, 'sparkling', null, null, 'sparkling', null, 'sparkling', null, 'sparkling', null, null] },
 };
 const FRESH = ['steps','trumpet','bicone','urn','trophy','snifter','bulb','tallv'];
 const SEASON_LIVE = 1;
@@ -399,6 +440,7 @@ void main(){
 const FS_WINE =  `
 uniform sampler2D tScene; uniform sampler2D tBack; uniform vec2 uRes;
 uniform vec3 uSigma; uniform vec3 uScatter; uniform float uRefract; uniform float uClipY; uniform vec3 uClipN; uniform float uCap; uniform vec3 uBacklight; uniform float uSigmaScale;
+uniform float uFroth; uniform vec3 uFrothCol; uniform float uFrothT;
 varying vec3 vWorldPos; varying vec3 vNormalW; varying vec3 vViewPos;
 ${ENV_GLSL}
 void main(){
@@ -421,6 +463,11 @@ void main(){
   vec3 bg = max(texture2D(tScene, clamp(suv + off, 0.001, 0.999)).rgb, uBacklight);
   vec3 Tr = exp(-uSigma * uSigmaScale * th);
   vec3 col = bg * Tr + uScatter * (1.0 - exp(-th * 25.0)) * 0.30;
+  if (uFroth > 0.0){
+    vec3 c = floor(vec3(vWorldPos.x * 1400.0, vWorldPos.y * 500.0 + uFrothT * 700.0, vWorldPos.z * 1400.0));
+    float n = fract(sin(dot(c, vec3(12.9898, 78.233, 37.719))) * 43758.5453), nv = clamp(dot(N, V), 0.0, 1.0);
+    col = mix(col, uFrothCol, uFroth * (0.25 + 0.75 * nv)) + uFrothCol * smoothstep(0.90, 1.0, n) * 0.35 * nv;
+  }
   float NV = clamp(dot(N, V), 0.0, 1.0);
   float F = 0.02 + 0.98 * pow(1.0 - NV, 5.0);
   vec3 R = reflect(-V, N);
@@ -464,7 +511,8 @@ const ENVU = { uEnvCube: { value: envCubeRT.texture }, uKeyDir: { value: keyDir 
 const WU = { ...ENVU, tScene: { value: sceneRT.texture }, tBack: { value: backRT.texture }, uRes: { value: new THREE.Vector2(4, 4) },
   uSigma: { value: new THREE.Vector3(...WINES.red.sigma) }, uScatter: { value: new THREE.Vector3(...WINES.red.scatter) }, uRefract: { value: 0.03 } };
 const UP_N = { value: new THREE.Vector3(0, 1, 0) };
-const wineMat = (clipU, cap = false, clipN = UP_N) => new THREE.ShaderMaterial({ uniforms: { ...WU, uClipY: clipU, uClipN: clipN, uCap: { value: cap ? 1 : 0 },
+const NO_FROTH = { value: 0 }, STREAM_FROTH = { value: 0 }, FROTHU = { uFrothCol: { value: new THREE.Vector3(0.62, 0.43, 0.12) }, uFrothT: { value: 0 } };
+const wineMat = (clipU, cap = false, clipN = UP_N, frothU = NO_FROTH) => new THREE.ShaderMaterial({ uniforms: { ...WU, ...FROTHU, uFroth: frothU, uClipY: clipU, uClipN: clipN, uCap: { value: cap ? 1 : 0 },
   uBacklight: { value: cap ? new THREE.Vector3(0.62, 0.50, 0.34) : new THREE.Vector3(0, 0, 0) }, uSigmaScale: { value: cap ? 0.5 : 1 } },
   vertexShader: VS, fragmentShader: FS_WINE, side: cap ? THREE.DoubleSide : THREE.FrontSide });
 const backMat = (clipU, clipN = UP_N) => new THREE.ShaderMaterial({ uniforms: { uClipY: clipU, uClipN: clipN }, vertexShader: VS, fragmentShader: FS_BACK, side: THREE.BackSide });
@@ -572,10 +620,11 @@ function makeGlass(id, x, i){
   const sh = new THREE.Mesh(decalGeo, shadowMat); sh.position.set(0.004, 0.0006, 0.028); sh.scale.set(R * 2.7, 1, R * 3.6); sh.layers.set(L_OPAQUE); grp.add(sh);
   const cm = new THREE.MeshBasicMaterial({ map: blobTex, color: 0xff2030, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 });
   const ca = new THREE.Mesh(decalGeo, cm); ca.position.set(0.006, 0.0009, 0.05); ca.layers.set(L_OPAQUE); grp.add(ca);
-  return { i, id, ty, grp, x, passD, vol: 0, yl: 0, clipU, wf, wb, sm, sg, sh, ca, cm, wave: makeWave(), waveAcc: 0, dirty: true, overflow: false, inflow: 0 };
+  return { i, id, ty, grp, x, passD, vol: 0, yl: 0, clipU, wf, wb, sm, sg, sh, ca, cm, wave: makeWave(), waveAcc: 0, dirty: true, overflow: false, inflow: 0, mousse: 0, ring: 0, hx: 0, hz: 0, hq: 0, fz: null };
 }
 function disposeGlass(G){
   scene.remove(G.grp); G.wf.material.dispose(); G.wb.material.dispose(); G.sg.dispose(); G.cm.dispose();
+  if (G.fz){ G.fz.side.material.dispose(); G.fz.top.material.dispose(); }
 }
 function updateGlassVisual(G, dt){
   const ty = G.ty, d = ty.d;
@@ -584,6 +633,7 @@ function updateGlassVisual(G, dt){
   G.wf.visible = G.wb.visible = G.sm.visible = has;
   const baseY = G.grp.position.y + d.bowlY;
   G.clipU.value = baseY + G.yl + 0.0003;
+  if (FZ.on || G.fz) fizzVisual(G, has, baseY, dt);
   if (has && (G.dirty || G.wave.energy > 1e-7)){
     G.dirty = false; lastSig = '';
     const R = Math.max(0.0005, ty.rFn(G.yl) - 0.0006), y = d.bowlY + G.yl + 0.0003;
@@ -692,6 +742,7 @@ function setWine(key){
   bottleShine.material.uniforms.uTint.value.set(...w.glow); bottleShine.material.uniforms.uBaseA.value = w.glowA;
   bWineF.material.uniforms.uSigmaScale.value = w.inBottle;
   foamMat.uniforms.uColor.value.set(...w.foam);
+  FZ.on = w.fizz || 0; STREAM_FROTH.value = FZ.on ? T.streamFroth : 0; FZU.uColor.value.set(...w.foam); bubMat.uniforms.uColor.value.set(...(w.bubble || w.foam));
   causticColor.setRGB(...w.caustic);
   for (const G of S.glasses) G.cm.color.copy(causticColor);
   document.documentElement.style.setProperty('--wine-dot', w.dot);
@@ -707,10 +758,10 @@ sGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SMAX * 
 sGeo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(SMAX * SSEG * 3), 3).setUsage(THREE.DynamicDrawUsage));
 sGeo.setIndex(new THREE.BufferAttribute(new Uint32Array(SMAX * SSEG * 6), 1).setUsage(THREE.DynamicDrawUsage));
 sGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 50);
-const streamF = new THREE.Mesh(sGeo, wineMat(NO_CLIP)); streamF.layers.set(L_WINE); streamF.frustumCulled = false; scene.add(streamF);
+const streamF = new THREE.Mesh(sGeo, wineMat(NO_CLIP, false, UP_N, STREAM_FROTH)); streamF.layers.set(L_WINE); streamF.frustumCulled = false; scene.add(streamF);
 const streamB = new THREE.Mesh(sGeo, backMat(NO_CLIP)); streamB.layers.set(L_BACK); streamB.frustumCulled = false; scene.add(streamB);
 const DMAX = 160, dropGeo = new THREE.IcosahedronGeometry(1, 2);
-const dropF = new THREE.InstancedMesh(dropGeo, wineMat(NO_CLIP), DMAX); dropF.layers.set(L_WINE); dropF.frustumCulled = false; dropF.count = 0; scene.add(dropF);
+const dropF = new THREE.InstancedMesh(dropGeo, wineMat(NO_CLIP, false, UP_N, STREAM_FROTH), DMAX); dropF.layers.set(L_WINE); dropF.frustumCulled = false; dropF.count = 0; scene.add(dropF);
 const dropB = new THREE.InstancedMesh(dropGeo, backMat(NO_CLIP), DMAX); dropB.layers.set(L_BACK); dropB.frustumCulled = false; dropB.count = 0; dropB.instanceMatrix = dropF.instanceMatrix; scene.add(dropB);
 const FMAX = 420, foam = [];
 const fGeo = new THREE.BufferGeometry();
@@ -729,6 +780,146 @@ const foamMat = new THREE.ShaderMaterial({
     }`,
   transparent: true, depthWrite: false });
 const foamPts = new THREE.Points(fGeo, foamMat); foamPts.layers.set(L_FX); foamPts.frustumCulled = false; foamPts.renderOrder = -1; scene.add(foamPts);
+const FZ = { on: 0, plume: [], snd: 0, time: { value: 0 } };
+const fzHash = n => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
+const frothTex = (() => {
+  const N = 128, d = new Uint8Array(N * N * 4), r = mulberry32(20261211);
+  const cells = C => {
+    const px = new Float32Array(C * C), py = new Float32Array(C * C); for (let i = 0; i < C * C; i++){ px[i] = r(); py[i] = r(); }
+    return (u, v) => {
+      const gx = u * C, gy = v * C, cx = Math.floor(gx), cy = Math.floor(gy); let m = 9;
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++){ const k = ((cy + j + C) % C) * C + (cx + i + C) % C, dx = cx + i + px[k] - gx, dy = cy + j + py[k] - gy; m = Math.min(m, dx * dx + dy * dy); }
+      return Math.sqrt(m);
+    };
+  };
+  const blobs = C => {
+    const g = new Float32Array(C * C); for (let i = 0; i < C * C; i++) g[i] = r();
+    return (u, v) => {
+      const gx = u * C, gy = v * C, x0 = Math.floor(gx), y0 = Math.floor(gy), fx = gx - x0, fy = gy - y0, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+      const at = (i, j) => g[((y0 + j) % C) * C + (x0 + i) % C];
+      return lerp(lerp(at(0, 0), at(1, 0), sx), lerp(at(0, 1), at(1, 1), sx), sy);
+    };
+  };
+  const a = cells(20), b = cells(13), lo = blobs(4), mid = blobs(9);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++){
+    const u = (i + 0.5) / N, v = (j + 0.5) / N, k = (j * N + i) * 4;
+    d[k] = 255 * (1 - smooth(0.05, 0.62, a(u, v))); d[k+1] = 255 * clamp(0.65 * lo(u, v) + 0.35 * mid(u, v), 0, 1); d[k+2] = 255 * (1 - smooth(0.05, 0.62, b(u, v))); d[k+3] = 255;
+  }
+  const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.needsUpdate = true;
+  return t;
+})();
+const FS_MOUSSE =  `
+uniform sampler2D tFroth; uniform vec3 uColor; uniform vec3 uCtr; uniform float uY0; uniform float uY1; uniform float uR; uniform float uCover; uniform float uRing; uniform float uRingW; uniform float uAct; uniform float uTime; uniform vec3 uHit;
+varying vec3 vWorldPos; varying vec3 vNormalW; varying vec3 vViewPos;
+void main(){
+  vec3 N = normalize(vNormalW), V = normalize(cameraPosition - vWorldPos);
+  vec3 q = vWorldPos - uCtr;
+  const float SC = 90.0;
+  float a = 1.0;
+  #ifdef TOP
+    float rho = length(q.xz) / uR;
+    vec2 uv = q.xz * SC;
+    vec4 t = texture2D(tFroth, uv);
+    float lowN = texture2D(tFroth, uv * 0.23 + 0.37).g + 0.30 * rho * rho;
+    float th = 1.25 - 1.55 * uCover;
+    float cover = smoothstep(th, th + 0.22, lowN);
+    float edge = rho + (t.r - 0.5) * uRingW * 0.9;
+    float ring = smoothstep(1.0 - uRingW, 1.0 - uRingW * 0.45, edge) * uRing * (0.55 + 0.45 * t.r);
+    a = max(cover, ring);
+    if (a < 0.02) discard;
+    float wet = 1.0;
+    float lump = 0.90 + 0.20 * lowN;
+    float churn = uHit.z * smoothstep(0.015, 0.002, length(q.xz - uHit.xy));
+    lump *= 1.0 - churn * (0.08 + 0.26 * texture2D(tFroth, uv * 0.55 + floor(uTime * 20.0) * vec2(0.23, 0.71)).r);
+  #else
+    float e = vWorldPos.y - uY0;
+    if (e < 0.0 || vWorldPos.y > uY1) discard;
+    a = clamp(e / max(fwidth(vWorldPos.y) * 1.5, 1e-6), 0.0, 1.0);
+    float w = N.z * N.z / max(N.x * N.x + N.z * N.z, 1e-4);
+    vec2 uv = (q.xy + q.zy * 0.7) * SC;
+    vec4 t = mix(texture2D(tFroth, q.zy * SC), texture2D(tFroth, q.xy * SC), w);
+    a *= mix(smoothstep(0.22, 0.52, t.r) * uRing, 1.0, uCover);
+    if (a < 0.02) discard;
+    float wet = smoothstep(-0.0004, 0.0042, e + (t.b - 0.5) * 0.0030);
+    float lump = 0.94 + 0.12 * texture2D(tFroth, uv * 0.23 + 0.37).g;
+  #endif
+  float dif = 0.70 + 0.30 * max(dot(N, normalize(vec3(-0.30, 0.90, 0.35))), 0.0);
+  float fres = pow(1.0 - abs(dot(N, V)), 2.0);
+  float big = texture2D(tFroth, uv * 0.37 + 0.11).r;
+  vec3 col = uColor * vec3(1.0, 0.93, 0.80) * mix(vec3(0.90, 0.80, 0.52), vec3(1.0), wet) * dif * lump * (0.80 + 0.20 * t.r + 0.08 * big * (1.5 - wet)) * (1.0 - 0.20 * fres);
+  float tw = texture2D(tFroth, uv * 1.7 + floor(uTime * 14.0) * vec2(0.37, 0.61)).b;
+  col += vec3(1.0, 0.98, 0.92) * smoothstep(0.80, 0.98, tw) * (0.06 + 0.30 * uAct);
+  gl_FragColor = vec4(col, a * 0.98);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+const FZU = { tFroth: { value: frothTex }, uColor: { value: new THREE.Vector3(...WINES.sparkling.foam) }, uTime: FZ.time };
+const mousseMat = (u, top) => new THREE.ShaderMaterial({ uniforms: { ...FZU, ...u }, defines: top ? { TOP: 1 } : {}, vertexShader: VS, fragmentShader: FS_MOUSSE, transparent: true });
+const discGeo = new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2);
+function makeTrains(G){
+  const ty = G.ty, m = 0.0015, n = T.perlTrains[S.glasses.length <= 3 ? 0 : S.glasses.length <= 5 ? 1 : 2];
+  const yLow = Math.min(ty.depth * 0.3, 0.03), Rlow = Math.max(0.002, ty.rFn(yLow) - m), out = [];
+  for (let k = 0; k < n; k++){
+    const hh = j => fzHash(G.i * 31.7 + k * 7.31 + j * 1.93 + ty.depth * 1000);
+    const rT = Rlow * (k === 0 ? 0.05 : 0.2 + 0.75 * hh(1));
+    let y0 = 0.0008; while (y0 < yLow && ty.rFn(y0) - m < rT) y0 += 0.0005;
+    const N = Math.ceil((ty.depth - y0) / 0.002) + 2, rm = new Float32Array(N); let mn = Math.max(0, Math.min(rT, ty.rFn(y0) - m));
+    for (let j = 0; j < N; j++){ for (let q = 0; q < 2; q++) mn = Math.min(mn, ty.rFn(Math.min(ty.depth, y0 + j * 0.002 + q * 0.001)) - m); rm[j] = Math.max(0, mn); }
+    out.push({ y0, rm, phi: hh(2) * TAU, rate: lerp(T.perlRate[0], T.perlRate[1], hh(3)), off: hh(4) * 10, wob: 0.6 + 0.8 * hh(5) });
+  }
+  return out;
+}
+function makeCling(G){
+  const ty = G.ty, out = [];
+  for (let k = 0; k < 9; k++){
+    const hh = j => fzHash(G.i * 17.3 + k * 5.71 + j * 2.37 + ty.depth * 777);
+    const y = ty.depth * (0.04 + 0.8 * hh(1)), r = Math.max(0, ty.rFn(y) - 0.0011), phi = hh(2) * TAU;
+    out.push({ y, x: r * Math.cos(phi), z: r * Math.sin(phi), s: 0.0005 + 0.0005 * hh(3), ph: hh(4) * TAU });
+  }
+  return out;
+}
+function makeFizz(G){
+  const u = { uCtr: { value: new THREE.Vector3() }, uY0: { value: 0 }, uY1: { value: 0 }, uR: { value: 0.03 }, uCover: { value: 0 }, uRing: { value: 0 }, uRingW: { value: 0.1 }, uAct: { value: 0 }, uHit: { value: new THREE.Vector3() } };
+  const side = new THREE.Mesh(G.ty.wineGeo, mousseMat(u, false)); side.layers.set(L_FX); side.renderOrder = -3; side.visible = false; G.grp.add(side);
+  const top = new THREE.Mesh(discGeo, mousseMat(u, true)); top.layers.set(L_FX); top.renderOrder = -2; top.visible = false; G.grp.add(top);
+  return { u, side, top, h: 0, churn: 0, trains: makeTrains(G), cling: makeCling(G) };
+}
+function fizzVisual(G, has, baseY, dt){
+  const on = FZ.on > 0 && has;
+  if (!G.fz){ if (!on) return; G.fz = makeFizz(G); }
+  const F = G.fz, ty = G.ty, u = F.u;
+  F.churn += (Math.min(1, G.hq / Math.max(dt, 1e-3) / 30) - F.churn) * (1 - Math.exp(-dt / 0.12)); G.hq = 0;
+  u.uHit.value.set(G.hx, G.hz, F.churn);
+  const h = F.h = on && G.mousse > 0 ? Math.max(0, ty.yAtVol(G.vol + G.mousse) - G.yl) : 0;
+  F.side.visible = F.top.visible = on && (h > 0.0003 || G.ring > 0.01);
+  if (!F.top.visible) return;
+  const lift = Math.max(h, 0.0006), R = Math.max(0.0005, ty.rFn(Math.min(G.yl + lift, ty.depth)) - 0.0006);
+  F.top.position.y = ty.d.bowlY + 0.0003 + G.yl + lift; F.top.scale.set(R, 1, R);
+  u.uCtr.value.set(G.grp.position.x, baseY + 0.0003 + G.yl + lift, 0);
+  u.uY0.value = G.clipU.value - 0.0004; u.uY1.value = baseY + 0.0003 + G.yl + Math.max(h, 0.0016 * G.ring);
+  u.uR.value = R; u.uCover.value = smooth(0.0004, 0.0024, h); u.uRing.value = G.ring; u.uRingW.value = clamp(0.003 / R, 0.04, 0.6);
+  u.uAct.value = smooth(0, 12, G.mousse);
+}
+const BMAX = 900;
+const bGeo = new THREE.BufferGeometry();
+bGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(BMAX * 3), 3).setUsage(THREE.DynamicDrawUsage));
+bGeo.setAttribute('aSize', new THREE.BufferAttribute(new Float32Array(BMAX), 1).setUsage(THREE.DynamicDrawUsage));
+bGeo.setAttribute('aAlpha', new THREE.BufferAttribute(new Float32Array(BMAX), 1).setUsage(THREE.DynamicDrawUsage));
+const bubMat = new THREE.ShaderMaterial({
+  uniforms: { uColor: { value: new THREE.Vector3(...WINES.sparkling.bubble) }, uScale: foamMat.uniforms.uScale, uMin: { value: 1.8 * DPR } },
+  vertexShader: `attribute float aSize; attribute float aAlpha; varying float vA; uniform float uScale; uniform float uMin;
+    void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; float px = aSize * uScale / -mv.z; gl_PointSize = max(px, uMin); vA = aAlpha * clamp(px / uMin, 0.4, 1.0); }`,
+  fragmentShader: `uniform vec3 uColor; varying float vA;
+    void main(){ vec2 d = gl_PointCoord - 0.5; float r = length(d) * 2.0; if (r > 1.0) discard;
+      float hi = smoothstep(0.9, 0.0, length(d - vec2(-0.10, -0.12)) * 2.4);
+      float a = smoothstep(1.0, 0.6, r) * (0.50 + 0.25 * smoothstep(0.3, 0.9, r)) + 0.6 * hi;
+      gl_FragColor = vec4(uColor * (0.9 + 0.6 * hi), min(a, 1.0) * vA);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+  transparent: true, depthWrite: false, depthTest: false });
+const bubPts = new THREE.Points(bGeo, bubMat); bubPts.layers.set(L_FX); bubPts.frustumCulled = false; bubPts.renderOrder = -4; bubPts.visible = false; scene.add(bubPts);
 const AU = { ctx: null, out: null, on: true, pour: null, last: {}, ran: false, pourOn: false, pourT: 0, tokPh: 0.6, tokJit: 1, tokOn: false, held: false };
 function auResume(){
   const c = AU.ctx; if (!c || AU.held || c.state === 'running' || c.state === 'closed' || document.hidden) return;
@@ -881,6 +1072,42 @@ function auPour(p, dt, now){
   for (const src of P.ws) if (src) src.playbackRate.setTargetAtTime(rate, t, 0.1);
   P.g3.gain.setTargetAtTime(a * 0.04 * p.splash, t, 0.03);
 }
+const FIZZ_SND = { sec: 2.9, perSec: 240, seed: 53, data: null };
+function fizzData(o){
+  const n = Math.floor(WATER_SR * o.sec), d = new Float32Array(n), rnd = mulberry32(o.seed);
+  for (let i = 0, cnt = Math.round(o.perSec * o.sec); i < cnt; i++){
+    const f0 = 3000 * Math.pow(11000 / 3000, rnd()), tau = 0.0004 + 0.0011 * rnd(), amp = 0.15 + 0.85 * Math.pow(rnd(), 3);
+    const start = Math.floor(rnd() * n), len = Math.floor(WATER_SR * tau * 6), w = TAU * f0 / WATER_SR, dec = Math.exp(-1 / (WATER_SR * tau));
+    let e = amp;
+    for (let k = 0; k < len; k++){ d[(start + k) % n] += e * Math.sin(w * k); e *= dec; }
+  }
+  let peak = 1e-6; for (let i = 0; i < n; i++){ const a = Math.abs(d[i]); if (a > peak) peak = a; }
+  const g = 0.8 / peak; for (let i = 0; i < n; i++) d[i] *= g;
+  return d;
+}
+setTimeout(() => { try { FIZZ_SND.data = fizzData(FIZZ_SND); } catch (e) { console.error('fizz', e); } }, 1500);
+function auFizzBuild(){
+  const c = AU.ctx, P = AU.pour; if (!c || !P || P.fz || !FIZZ_SND.data) return;
+  const hiss = c.createBufferSource(); hiss.buffer = AU.noise; hiss.loop = true; hiss.playbackRate.value = 1.37;
+  const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 5200; hp.Q.value = 0.7;
+  const gN = c.createGain(); gN.gain.value = 0; hiss.connect(hp); hp.connect(gN); gN.connect(AU.out); hiss.start(0, 0.7);
+  const buf = c.createBuffer(1, FIZZ_SND.data.length, WATER_SR); buf.getChannelData(0).set(FIZZ_SND.data);
+  const pops = c.createBufferSource(); pops.buffer = buf; pops.loop = true;
+  const gC = c.createGain(); gC.gain.value = 0; pops.connect(gC); gC.connect(AU.out); pops.start();
+  P.fz = { gN, gC, on: false, t: 0 };
+}
+function auFizz(pour, froth, now){
+  if (!auLive()) return; const P = AU.pour, t = now === undefined ? AU.ctx.currentTime : now;
+  if (pour < 0.004 && froth < 0.004){
+    if (P.fz && P.fz.on){ P.fz.on = false; P.fz.gN.gain.setTargetAtTime(0, t, 0.05); P.fz.gC.gain.setTargetAtTime(0, t, 0.08); }
+    return;
+  }
+  if (!P.fz){ auFizzBuild(); if (!P.fz) return; }
+  if (P.fz.on && t - P.fz.t < 0.025) return;
+  P.fz.on = true; P.fz.t = t;
+  P.fz.gN.gain.setTargetAtTime(T.fizzHiss * (0.8 * pour + 0.2 * froth), t, 0.06);
+  P.fz.gC.gain.setTargetAtTime(T.fizzPop * (0.22 * pour + 0.7 * Math.pow(froth, 0.7)), t, 0.07);
+}
 function env(g, t, a, peak, dec){ g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + dec); }
 function osc(type, f0, f1, t, a, peak, dec, dest){
   const c = AU.ctx, o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.setValueAtTime(f0, t); if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + a + dec * 0.6);
@@ -916,7 +1143,10 @@ function sfx(name, p = 0){
     case 'happy': osc('sine', 880, 1320, t, 0.005, 0.05, 0.12); break;
     case 'whoosh': noiseHit(t, 'bandpass', 700, 0.8, 0.05, 0.25); break;
     case 'spill': noiseHit(t, 'highpass', 2500, 0.7, 0.08, 0.12); break;
-    case 'pop': osc('sine', 620, 240, t, 0.003, 0.22, 0.07); noiseHit(t, 'bandpass', 1100, 1.2, 0.12, 0.05); break;
+    case 'pop':
+      if (p >= 1){ osc('sine', 540, 150, t, 0.003, 0.26, 0.11); osc('sine', 1080, 420, t, 0.002, 0.07, 0.06); noiseHit(t, 'bandpass', 900, 0.9, 0.16, 0.07); noiseHit(t + 0.03, 'highpass', 5200, 0.7, 0.05, 0.4); }
+      else { osc('sine', 620, 240, t, 0.003, 0.22, 0.07); noiseHit(t, 'bandpass', 1100, 1.2, 0.12, 0.05); }
+      break;
   }
 }
 const vibrate = ms => { try { if (AU.on && navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) navigator.vibrate(ms); } catch (e) {} };
@@ -975,7 +1205,9 @@ function checkCourse(c){
     else return null;
   }
   if (!knownGlass(c.first) || !ownKey(sets, 'classic') || !sets.classic.includes(c.first) || !roomyGlass(c.first)) return null;
-  return { v: 1, first: c.first, sets, flow };
+  const wine = Array.isArray(c.wine) && c.wine.length === flow.length && c.wine.some(w => typeof w === 'string' && ownKey(WINES, w))
+    ? c.wine.map(w => (typeof w === 'string' && ownKey(WINES, w) ? w : null)) : null;
+  return { v: 1, first: c.first, sets, flow, ...(wine ? { wine } : {}) };
 }
 function makeSeason(n, o, trial = false){
   if (!Number.isInteger(n) || n < 2 || n > 99999 || !plainObj(o)) return null;
@@ -984,7 +1216,7 @@ function makeSeason(n, o, trial = false){
   if (cid !== null && (typeof cid !== 'string' || !CID_RE.test(cid))) return null;
   const src = o.course != null ? o.course : cid !== null && ownKey(COURSES, cid) ? COURSES[cid] : null;
   const c = src && checkCourse(src);
-  return c ? { ver: o.ver, cid, first: c.first, sets: c.sets, flow: c.flow, weekly: true, trial } : null;
+  return c ? { ver: o.ver, cid, first: c.first, sets: c.sets, flow: c.flow, ...(c.wine ? { wine: c.wine } : {}), weekly: true, trial } : null;
 }
 const seasonQueue = new Map();
 function setSeason(n, o){
@@ -1024,7 +1256,8 @@ function makeStage(no, rng, season = S.season){
     const ok = SZ.sets.classic.filter(id => glassType(id).cap * T.shareCap >= T.share[0]);
     ids = Array(n).fill(no === 1 ? SZ.first : ok[(rng() * ok.length) | 0]);
   } else ids = shuffle(SZ.sets[kind], rng).slice(0, n);
-  const wine = no <= 2 ? 'red' : ['red', 'red', 'rose', 'white'][(rng() * 4) | 0];
+  const usual = no <= 2 ? 'red' : ['red', 'red', 'rose', 'white'][(rng() * 4) | 0];
+  const wine = (SZ.wine && SZ.wine[(no - 1) % flow.length]) || usual;
   const tol = Math.max(T.tolMin, T.tol - T.tolLap * lap);
   const minCap = Math.min(...ids.map(id => glassType(id).cap));
   const target = Math.min(lerp(T.share[0], T.share[1], rng()), minCap * T.shareCap, T.bottleMax / n);
@@ -1034,7 +1267,7 @@ function makeStage(no, rng, season = S.season){
 function clearStage(){
   lastSig = '';
   for (const G of S.glasses) disposeGlass(G);
-  S.glasses = []; chains.length = 0; drops.length = 0; foam.length = 0; B.chain = null; B.Q = 0;
+  S.glasses = []; chains.length = 0; drops.length = 0; foam.length = 0; FZ.plume.length = 0; B.chain = null; B.Q = 0;
   S.toast = null; $('app').classList.remove('pourfect');
   $('labels').innerHTML = '';
 }
@@ -1047,6 +1280,7 @@ function buildRow(ids){
 function loadStage(no, custom){
   clearStage();
   S.stageNo = no; S.stage = custom ? { no, n: custom.ids.length, wine: 'red', tol: T.tol, ...custom, target: custom.total / custom.ids.length } : makeStage(no, S.rng);
+  if (DEV_WINE) S.stage.wine = DEV_WINE;
   const st = S.stage, xs = buildRow(st.ids);
   S.glasses = st.ids.map((id, i) => makeGlass(id, xs[i], i));
   for (const G of S.glasses){ G.grp.position.y = 0.05; G.appear = -0.15 - G.i * 0.13; }
@@ -1223,6 +1457,19 @@ function simStep(dt){
     const r = collide(p);
     if (r){ if (r.kind === 'in'){ if (p.vol > 0){ absorb(p, r.G); sfx('drip'); } else if (r.surf) waveKickAt(r.G, p, 0.15); } else if (p.vol > 0) spill(p); drops.splice(k, 1); }
   }
+  if (FZ.on) for (const G of S.glasses) mousseStep(G, dt);
+}
+function mousseAdd(G, ml, sp, p){
+  const k = lerp(T.mousseSlow, 1, smooth(T.mousseSp[0], T.mousseSp[1], sp)) * (p.wall ? T.mousseWall : 1) * (1 + T.mousseFirst * Math.exp(-G.vol / T.mousseFirstMl));
+  G.mousse += ml * T.mousseGain * FZ.on * k;
+  G.hx = p.x - G.x; G.hz = p.z; G.hq += ml;
+}
+function mousseStep(G, dt){
+  if (G.mousse > 0){
+    const room = G.ty.cap - G.vol - Math.PI * G.ty.rimR * G.ty.rimR * T.mousseRim * 1e6;
+    G.mousse = clamp(G.mousse * Math.exp(-dt / T.mousseTau) - T.mousseDrain * dt, 0, Math.max(0, room));
+  }
+  if (G.ring < 1 && G.vol > 0.03) G.ring = Math.min(1, G.ring + dt / T.collarIn);
 }
 function streamR(p){ return clamp(Math.sqrt(p.q / (Math.PI * Math.max(0.08, Math.hypot(p.vx, p.vy, p.vz)))), 0.0007, 0.0075); }
 function collide(p){
@@ -1294,6 +1541,7 @@ function absorb(p, G){
   if (G.vol > 0.2) waveKickAt(G, p, clamp(ml * sp * 1.6, 0, 0.6));
   if (Math.random() < ml * sp * 0.9) spawnFoam(G, p);
   if (sp > 1.0 && Math.random() < 0.05 * Math.min(1, ml * 4)) spawnSplash(G, p);
+  if (FZ.on){ mousseAdd(G, ml, sp, p); if (G.vol > 1.5 && Math.random() < ml * sp * T.plumeRate * (p.wall ? 0.3 : 1)) spawnPlume(G, p, sp); }
   if (G.vol > G.ty.cap){ S.spilled += G.vol - G.ty.cap; G.vol = G.ty.cap; G.overflow = true; }
 }
 function spill(p){ S.spilled += p.vol * 1e6; (S.spillLog ||= {})[S.phase] = (S.spillLog[S.phase] || 0) + p.vol * 1e6; if (p.vol > 0.2e-6) sfx('spill'); }
@@ -1316,6 +1564,13 @@ function spawnFoam(G, p){
   if (foam.length >= FMAX) foam.shift();
   const R = Math.max(0.002, G.ty.rFn(G.yl)), a = Math.random() * TAU, s = 0.004 + Math.random() * 0.02;
   foam.push({ G, x: clamp((p.x - G.x) / R, -0.9, 0.9), z: clamp(p.z / R, -0.9, 0.9), vx: Math.cos(a) * s, vz: Math.sin(a) * s, life: 0, max: 1.2 + Math.random() * 2.4, size: 0.0012 + Math.random() * 0.0022 });
+}
+function spawnPlume(G, p, sp){
+  const P = FZ.plume; if (P.length >= 150) P.shift();
+  const R = Math.max(0.001, G.ty.rFn(G.yl) - 0.002); let dx = p.x - G.x, dz = p.z; const rr = Math.hypot(dx, dz);
+  if (rr > R){ dx *= R / rr; dz *= R / rr; }
+  const k = Math.min(1, sp / 1.4);
+  P.push({ G, x: dx, y: G.yl - 0.0008, z: dz, vx: p.vx * 0.2 + (Math.random() - .5) * 0.12, vy: -(0.12 + 0.5 * Math.random()) * k, vz: p.vz * 0.2 + (Math.random() - .5) * 0.12, life: 0, size: 0.0006 + Math.random() * 0.001 });
 }
 const CAM = { cur: { tx: 0, ty: 0.16, tz: 0, dist: 1.2, pitch: 0.24, yaw: 0 }, from: null, spec: null, t: 1, dur: 1 };
 function fitDist(w, h){ const tv = Math.tan(cam.fov * DEG / 2); return Math.max(h / 2 / tv, w / 2 / (tv * cam.aspect)); }
@@ -1437,7 +1692,7 @@ function inspectMove(x, y){
 }
 function inspectEnd(){ S.insp = null; B.qInsT.identity(); }
 function beginPouring(){
-  $('intro').hidden = true; S.insp = null; B.thT = 0; B.qInsT.identity(); fadeGuidesOut(); if (B.stopper >= 1){ B.stopper = 0.999; sfx('pop'); }
+  $('intro').hidden = true; S.insp = null; B.thT = 0; B.qInsT.identity(); fadeGuidesOut(); if (B.stopper >= 1){ B.stopper = 0.999; sfx('pop', FZ.on ? 1 : 0); }
   S.cur = 0; S.rigFrom = S.rigX; S.rigTo = curG().x;
   S.poseFrom = null;
   toPhase('move'); camGo(framePour(0), 1.0); setIdlePose(false); sfx('whoosh');
@@ -1681,6 +1936,26 @@ function keepInside(e){
   const lim = rW - e.r - 0.0003;
   if (rr > lim && rr > 1e-6){ const k = Math.max(0, lim) / rr; e.x = G.x + dx * k; e.z = dz * k; }
 }
+function inMousse(e){
+  for (const G of S.glasses){
+    const h = G.fz ? G.fz.h : 0; if (h < 0.0005) continue;
+    const base = G.grp.position.y + G.ty.d.bowlY, y1 = base + 0.0003 + G.yl + h;
+    if (e.y < y1 && e.y > base - 0.002 && Math.hypot(e.x - G.grp.position.x, e.z) < G.ty.rFn(clamp(e.y - base, 0, G.ty.depth)) + 0.003) return y1;
+  }
+  return null;
+}
+function cutAtMousse(list){
+  let cut = false;
+  while (list.length > 1){
+    const a = list[0], b = list[1], y1 = inMousse(a); if (y1 === null) break;
+    cut = true;
+    if (b.y <= y1 && inMousse(b) !== null){ list.shift(); continue; }
+    if (b.y > y1 && b.y - a.y > 1e-6){ const k = clamp((y1 - 0.0004 - a.y) / (b.y - a.y), 0, 1); a.x = lerp(a.x, b.x, k); a.y = lerp(a.y, b.y, k); a.z = lerp(a.z, b.z, k); a.r = lerp(a.r, b.r, k); if (!b.wf) a.wf = null; }
+    break;
+  }
+  if (cut && list.length === 1) list.length = 0;
+  return cut;
+}
 function buildStream(){
   const pos = sGeo.attributes.position.array, nor = sGeo.attributes.normal.array, idx = sGeo.index.array;
   let vi = 0, ii = 0;
@@ -1690,6 +1965,7 @@ function buildStream(){
     if (ch.end && S.clock - ch.endT < 0.03) list.push({ x: ch.end.x, y: ch.end.y, z: ch.end.z, r: ch.end.r, wf: ch.end.wf, g: ch.end.g === undefined ? -1 : ch.end.g });
     for (const p of ch.pts) list.push({ x: p.x, y: p.y, z: p.z, r: streamR(p), age: p.age, wf: p.wall ? p.wf : null, g: p.wall ? -1 : p.inG });
     for (const e of list) if (!e.wf) keepInside(e);
+    const cut = FZ.on > 0 && cutAtMousse(list);
     if (list.length < 2) continue;
     if (vi / SSEG + list.length > SMAX) break;
     const attached = ch === B.chain, base = vi / SSEG;
@@ -1699,7 +1975,7 @@ function buildStream(){
       _Bv.crossVectors(_T, _N0); if (_Bv.lengthSq() < 1e-8) _Bv.set(1, 0, 0); _Bv.normalize(); _U.crossVectors(_Bv, _T);
       let r = p.r, sc = 1;
       if (!attached && j === list.length - 1) sc = 0.45;
-      if (j === 0 && !(ch.end && S.clock - ch.endT < 0.03)) sc = 0.45;
+      if (j === 0 && !cut && !(ch.end && S.clock - ch.endT < 0.03)) sc = 0.45;
       r *= sc;
       const fallW = smooth(0.01, 0.12, p.age || 0.2), wf = p.wf;
       if (wf){
@@ -1738,6 +2014,7 @@ function buildDrops(){
   let n = 0;
   for (const p of drops){
     if (n >= DMAX) break;
+    if (FZ.on > 0 && inMousse(p) !== null) continue;
     const sp = Math.hypot(p.vx, p.vy, p.vz), st = 1 + Math.min(1.2, sp * 0.5);
     _p.set(p.x, p.y, p.z);
     if (sp > 0.05){ _T.set(p.vx / sp, p.vy / sp, p.vz / sp); _q.setFromUnitVectors(_s.set(0, 1, 0), _T); } else _q.identity();
@@ -1758,12 +2035,61 @@ function buildFoam(dt){
     const rr = Math.hypot(f.x, f.z); if (rr > 0.93){ f.x *= 0.93 / rr; f.z *= 0.93 / rr; }
   }
   for (const f of foam){
-    const G = f.G, R = Math.max(0.001, G.ty.rFn(G.yl) - 0.0008);
-    pos[n*3] = G.x + f.x * R; pos[n*3+1] = G.grp.position.y + G.ty.d.bowlY + G.yl + 0.0006 + waveSample(G.wave, f.x, f.z) * T.waveAmp; pos[n*3+2] = f.z * R;
+    const G = f.G, lift = G.fz ? G.fz.h : 0, R = Math.max(0.001, G.ty.rFn(Math.min(G.yl + lift, G.ty.depth)) - 0.0008);
+    pos[n*3] = G.x + f.x * R; pos[n*3+1] = G.grp.position.y + G.ty.d.bowlY + G.yl + lift + 0.0006 + waveSample(G.wave, f.x, f.z) * T.waveAmp; pos[n*3+2] = f.z * R;
     sz[n] = f.size * (0.6 + 0.4 * smooth(0, 0.15, f.life)); al[n] = (1 - smooth(f.max * 0.6, f.max, f.life)) * 0.85 * (G.vol > 0.3 ? 1 : 0); n++;
   }
   fGeo.setDrawRange(0, n);
   if (n) for (const [a, k] of [[fGeo.attributes.position, 3], [fGeo.attributes.aSize, 1], [fGeo.attributes.aAlpha, 1]]){ a.clearUpdateRanges(); a.addUpdateRange(0, n * k); a.needsUpdate = true; }
+}
+function buildBubbles(dt){
+  const P = FZ.plume;
+  if (!FZ.on && !P.length){ bubPts.visible = false; return; }
+  const pos = bGeo.attributes.position.array, sz = bGeo.attributes.aSize.array, al = bGeo.attributes.aAlpha.array;
+  let n = 0;
+  const put = (x, y, z, s, a) => { if (n >= BMAX) return; pos[n*3] = x; pos[n*3+1] = y; pos[n*3+2] = z; sz[n] = s; al[n] = a; n++; };
+  const kx = Math.exp(-5 * dt), kv = 1 - Math.exp(-7 * dt);
+  for (let i = P.length - 1; i >= 0; i--){
+    const b = P[i], G = b.G; b.life += dt;
+    b.vy += (T.plumeUp - b.vy) * kv; b.vx *= kx; b.vz *= kx;
+    b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
+    if (b.y < 0.0012){ b.y = 0.0012; if (b.vy < 0) b.vy = 0; }
+    if (b.y >= G.yl - 0.0004 || b.life > 2.5 || !S.glasses.includes(G)){ P.splice(i, 1); continue; }
+    const lim = Math.max(0, G.ty.rFn(b.y) - 0.0013), rr = Math.hypot(b.x, b.z);
+    if (rr > lim){ const k = lim / rr; b.x *= k; b.z *= k; }
+  }
+  for (const b of P) put(b.G.grp.position.x + b.x, b.G.grp.position.y + b.G.ty.d.bowlY + 0.0003 + b.y, b.z, b.size, 0.8 * smooth(0, 0.05, b.life));
+  if (FZ.on) for (const G of S.glasses){
+    const F = G.fz; if (!F || !(G.vol > 0.03)) continue;
+    const gx = G.grp.position.x, gy = G.grp.position.y + G.ty.d.bowlY + 0.0003, yl = G.yl, open = F.h < 0.001;
+    const v0 = T.perlV0, ac = T.perlAcc;
+    for (const s of F.trains){
+      const H = yl - s.y0; if (H < 0.004) continue;
+      const ph = S.clock * s.rate + s.off, fr = ph - Math.floor(ph), c = Math.cos(s.phi), sn = Math.sin(s.phi);
+      for (let j = 0; j < 40; j++){
+        const age = (fr + j) / s.rate, dy = v0 * age + 0.5 * ac * age * age; if (dy >= H - 0.0003) break;
+        const q = dy / 0.002, qi = q | 0, r = s.rm[qi] + (s.rm[qi+1] - s.rm[qi]) * (q - qi);
+        const wob = 0.0006 * s.wob * smooth(0.004, 0.05, dy) * Math.sin(dy * 190 - S.clock * 5.5 + s.off * 9);
+        put(gx + r * c - sn * wob, gy + s.y0 + dy, r * sn + c * wob, lerp(T.perlSize[0], T.perlSize[1], smooth(0, 0.09, dy)), 0.85 * smooth(0, 0.004, dy));
+      }
+      if (open){
+        const aT = (-v0 + Math.sqrt(v0 * v0 + 2 * ac * H)) / ac, pu = ph - aT * s.rate, u = pu - Math.floor(pu);
+        const q = H / 0.002, qi = q | 0, rt = s.rm[qi] + (s.rm[qi+1] - s.rm[qi]) * (q - qi);
+        put(gx + rt * c, gy + yl + 0.0005, rt * sn, 0.0013 + 0.0012 * u, 0.75 * (1 - u) * (1 - u));
+      }
+    }
+    if (open){
+      const R = Math.max(0.001, G.ty.rFn(yl) - 0.002);
+      for (let k = 0; k < 5; k++){
+        const ph = S.clock * (1.6 + 0.5 * k) + G.i * 3.1 + k * 0.37, ni = Math.floor(ph), u = ph - ni;
+        const rr = R * 0.92 * Math.sqrt(fzHash(ni * 3.7 + k * 11.3 + G.i * 5.9)), a = fzHash(ni * 9.1 + k * 4.3 + G.i * 2.3 + 0.5) * TAU, e = Math.sin(Math.PI * u);
+        put(gx + rr * Math.cos(a), gy + yl + 0.0005, rr * Math.sin(a), 0.0009 + 0.0006 * u, 0.55 * e * e);
+      }
+    }
+    for (const s of F.cling) if (s.y < yl - 0.002) put(gx + s.x, gy + s.y, s.z, s.s, 0.42 + 0.13 * Math.sin(S.clock * 1.3 + s.ph));
+  }
+  bGeo.setDrawRange(0, n); bubPts.visible = n > 0;
+  if (n) for (const [a, k] of [[bGeo.attributes.position, 3], [bGeo.attributes.aSize, 1], [bGeo.attributes.aAlpha, 1]]){ a.clearUpdateRanges(); a.addUpdateRange(0, n * k); a.needsUpdate = true; }
 }
 const _v2 = new THREE.Vector2();
 function render(){
@@ -1789,7 +2115,8 @@ let lastT = performance.now(), acc = 0, pourMeter = 0, splashMeter = 0;
 S.clock = 0;
 const frameSig = () => [cam.position.x, cam.position.y, cam.position.z, cam.quaternion.x, cam.quaternion.y, S.rigX, B.mx.x, B.my.x, B.mz.x, B.th.x, bottle.rotation.y, B.V,
   pivot.quaternion.x, pivot.quaternion.y, pivot.quaternion.z, B.sl.x, B.sl.z, B.stopper].map(v => v.toFixed(6)).join();
-const busy = () => (S.toast && !S.toast.done) || chains.length || drops.length || foam.length || marks.some(m => m.userData.t < 1) || guides.length && guides.some(m => m.userData.out || m.userData.t < 1) || S.glasses.some(G => G.wave.energy > 1e-7 || (G.appear !== undefined && G.appear < 1));
+const fizzBusy = () => FZ.plume.length > 0 || (FZ.on > 0 && S.glasses.some(G => G.vol > 0.03));
+const busy = () => (S.toast && !S.toast.done) || chains.length || drops.length || foam.length || fizzBusy() || marks.some(m => m.userData.t < 1) || guides.length && guides.some(m => m.userData.out || m.userData.t < 1) || S.glasses.some(G => G.wave.energy > 1e-7 || (G.appear !== undefined && G.appear < 1));
 function frame(now){
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
@@ -1799,7 +2126,7 @@ function frame(now){
   if (DEBUG) debugOut();
 }
 function tick(dt){
-  S.clock += dt;
+  S.clock += dt; FZ.time.value = FROTHU.uFrothT.value = S.clock;
   update(dt);
   auBgmLevel();
   acc += dt; let steps = 0;
@@ -1848,7 +2175,7 @@ function tick(dt){
     } else G.waveAcc = 0;
     updateGlassVisual(G, dt);
   }
-  buildStream(); buildDrops(); buildFoam(dt);
+  buildStream(); buildDrops(); buildFoam(dt); buildBubbles(dt);
   const G = curG();
   if (G){
     const inflow = G.inflow / Math.max(dt, 1e-3); G.inflow = 0;
@@ -1856,6 +2183,11 @@ function tick(dt){
     const col = Math.max(0.012, G.ty.rimY - G.ty.d.bowlY - G.yl + 0.012);
     auPour({ in: pourMeter, out: B.Q * 1e6, air: (BOT.total - B.V) * 1e6, pitch: clamp(343 / (4 * col), 300, 2800), splash: smooth(0.8, 1.8, B.my.x - G.ty.d.bowlY - G.yl), sub: B.sub || 0 }, dt);
   } else auPour({ in: 0, out: 0, air: 0, pitch: 600, splash: 0, sub: 0 }, dt);
+  if (FZ.on || FZ.snd > 0){
+    let m = 0; if (FZ.on) for (const g of S.glasses) m += g.mousse;
+    FZ.snd = Math.max(Math.min(1, m / T.fizzFroth), FZ.snd * Math.exp(-dt / T.fizzTail)); if (FZ.snd < 0.003) FZ.snd = 0;
+    auFizz(FZ.on && G ? Math.min(1, Math.pow(pourMeter / 60, 0.55)) : 0, FZ.snd);
+  }
   camUpdate(dt);
   if (S.phase === 'judge' || S.phase === 'result') placeLabels();
 }
@@ -1880,7 +2212,8 @@ function placeLabels(){
 function debugOut(){
   const d = $('dbg'); if (!d) return; d.hidden = false;
   d.textContent = `season ${S.season}  phase ${S.phase}  θ ${(B.th.x / DEG).toFixed(1)}° (ready ${(S.ready / DEG).toFixed(1)}°)\nbottle ${(B.V * 1e6).toFixed(1)}ml  d ${(B.d * 1000).toFixed(1)}mm  Q ${(B.Q * 1e6).toFixed(1)}ml/s\n` +
-    S.glasses.map(G => `${G.i + 1}:${G.ty.name} ${G.vol.toFixed(1)}/${G.ty.cap.toFixed(0)}ml`).join('\n') + `\nspilled ${S.spilled.toFixed(2)}ml  chains ${chains.length} drops ${drops.length} foam ${foam.length}`;
+    S.glasses.map(G => `${G.i + 1}:${G.ty.name} ${G.vol.toFixed(1)}/${G.ty.cap.toFixed(0)}ml`).join('\n') + `\nspilled ${S.spilled.toFixed(2)}ml  chains ${chains.length} drops ${drops.length} foam ${foam.length}` +
+    (FZ.on ? `\nmousse ${S.glasses.map(G => G.mousse.toFixed(1)).join(' ')}ml  bubbles ${bGeo.drawRange.count} plume ${FZ.plume.length}` : '');
 }
 let pid = null, pidType = '';
 function endPointer(){
@@ -1930,13 +2263,14 @@ function gallery(ids, fill = 0.32, wine = 'red'){
   const xs = buildRow(ids); S.glasses = ids.map((id, i) => makeGlass(id, xs[i], i));
   for (const G of S.glasses){ G.vol = G.ty.cap * fill; G.dirty = true; }
   setWine(wine); S.cur = 0; S.rigX = xs[xs.length - 1] + 2; S.phase = 'gallery';
+  if (FZ.on) for (const G of S.glasses) G.ring = 1;
   camGo(frameOverview(), 0.6);
 }
 function startRun(){
   if (WEB && WEB.onRunStart) try { WEB.onRunStart(); } catch (e) { console.error('web', e); }
   applySeasonQueue();
   S.season = seasonNow();
-  S.official = START_STAGE === 1 && !DEBUG && !SEASON_CHOSEN;
+  S.official = START_STAGE === 1 && !DEBUG && !SEASON_CHOSEN && !DEV_WINE;
   try { if (WEB && WEB.runOfficial && WEB.runOfficial() === false) S.official = false; } catch (e) { console.error('web', e); }
   S.best0 = bestOf(seasonVer(S.season)); S.run = []; S.lives = T.lives; S.served = 0;
   S.day0 = dayNow(); S.today0 = todayOf(seasonVer(S.season), S.day0);
@@ -1964,7 +2298,7 @@ if (DEV) window.__ps = { S, B, T, BOT, AU, TYPES, glassType, chains, drops, foam
   dayNow, todayOf, get todayBest(){ return todayOf(seasonVer(S.season)); },
   get season(){ return S.season; }, get FLOW(){ return SEASONS[S.season].flow; }, auBuild, auPour, WATER, BGM, auBgmLevel, auBgmDecode, auBgmLinear, keepInside, beginPouring,
   judgeWith(vols){ S.official = false; $('intro').hidden = true; S.glasses.forEach((G, i) => { G.vol = vols[i]; G.dirty = true; G.overflow = false; }); B.V = 0; S.cur = S.glasses.length - 1; toPhase('settle'); }, inspectStart, inspectMove, inspectEnd, renderer, cam, scene, CAM, bClip, sceneRT, backRT, THREE,
-  gallery, advance(sec, fps = 60){ for (let t = 0; t < sec; t += 1 / fps) tick(1 / fps); lastSig = frameSig(); render(); return S.phase; },
+  setWine, WINES, FZ, auFizz, FIZZ_SND, gallery, advance(sec, fps = 60){ for (let t = 0; t < sec; t += 1 / fps) tick(1 / fps); lastSig = frameSig(); render(); return S.phase; },
   idle(){ tick(1 / 60); return !(busy() || frameSig() !== lastSig); } };
 resize();
 toTitle();

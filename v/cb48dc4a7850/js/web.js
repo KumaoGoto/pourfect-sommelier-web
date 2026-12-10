@@ -1,7 +1,7 @@
 (function(){
 'use strict';
 const NATIVE=window.PS_NATIVE||null;
-const WEB_VERSION='1.4.0';
+const WEB_VERSION='1.5.1';
 const SITE_URL='https://pourfect-sommelier.kumao.app/';
 const APP_URL='https://apps.apple.com/jp/app/id6834156070?pt=129314143&ct=web&mt=8';
 const IOS_DEVICE=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
@@ -375,8 +375,8 @@ function sleepOK(){ if(NATIVE){ NATIVE.keepAwake(false); return; } if(lock){ loc
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden&&g&&g.phase()!=='title'&&g.phase()!=='result') wake(); });
 function storageOK(){ try{ localStorage.setItem(KEY.probe,'1'); localStorage.removeItem(KEY.probe); return true; }catch(e){ return false; } }
 let rankSeq=0;
-const TABS=[['today','今日'],['week','今週'],['all','全期間']];
-const tabsNow=()=>{ const s=seasonInfo(); return s.row&&s.row.cid?TABS.slice(0,2):TABS; };
+const TABS=[['today','今日'],['week','今週'],['all','全期間']], PAST_TAB=['past','過去'];
+const tabsNow=()=>{ const s=seasonInfo(); return s.row&&s.row.cid?[...TABS.slice(0,2),...(s.prev.length?[PAST_TAB]:[])]:TABS; };
 let rankTab='today';
 let prevRow=null;
 const boardCache=new Map(), BOARD_TTL=20000;
@@ -414,15 +414,16 @@ let behind=[];
 function openRank(view){
   const my=++rankSeq, sheet=$('rankSheet');
   if(sheet.hidden){ behind=Array.from($('app').children).filter(c=>c!==sheet&&!c.inert); for(const c of behind) c.inert=true; }
+  if(sheet.hidden&&rankTab==='past') rankTab='today';
   sheet.hidden=false;
   const body=$('rankBody'); body.innerHTML=''; body.scrollTop=0;
   if(!tabsNow().some(([id])=>id===rankTab)) rankTab='today';
-  const boardView=!(view==='join'||view==='rename'||view==='restore'||view==='prev')&&!(!view&&Rank.needsTerms);
+  const boardView=!(view==='join'||view==='rename'||view==='restore')&&!(!view&&Rank.needsTerms);
   renderTabs(boardView);
   if(view==='restore') renderRestore(body);
   else if(view==='join'||view==='rename') renderJoin(body,view==='rename');
-  else if(view==='prev'&&prevRow) renderPrev(body,my,prevRow);
   else if(!view&&Rank.needsTerms) renderNewTerms(body);
+  else if(rankTab==='past') renderPast(body,my);
   else renderBoard(body,my);
   if(!sheet.contains(document.activeElement)){ const b=sheet.querySelector('button'); if(b) b.focus({preventScroll:true}); }
 }
@@ -459,7 +460,7 @@ async function renderBoard(body,my){
   body.append(el('p','rk-empty','読み込み中…'));
   try{
     if(Rank.joined) await Rank.push().catch(()=>{});
-    const s=seasonInfo(), weekly=!!(s.row&&s.row.cid), ver=curVer(s), tab=rankTab;
+    const s=seasonInfo(), ver=curVer(s), tab=rankTab;
     const r=await boardGet(ver,tab,BOARD_SIZE);
     if(my!==rankSeq) return;
     body.innerHTML='';
@@ -485,8 +486,6 @@ async function renderBoard(body,my){
       else body.append(el('p','rk-small','1 組でもご満足いただけると、終わったときの画面から記録を載せられます'));
       const back=el('button','rk-link','引き継ぎコードで戻す'); back.onclick=()=>{ tap(); openRank('restore'); }; body.append(back);
     }
-    const p=s.prev[0];
-    if(weekly&&tab==='week'&&p){ const b=el('button','rk-link rk-prevlink',p.cid?'先週の結果を見る':`${spanText(p)}の結果を見る`); b.onclick=()=>{ tap(); prevRow=p; openRank('prev'); }; body.append(b); }
     const bx=nbEl('p','rk-small rk-badgenote',['ソムリエバッジ：','毎日 23:59 で締めて','その日の 1 位に🍷、','毎週木曜 23:59 で締めて','その週（金〜木）の 1 位に🏆を 1 個。',
       ...(weekOn()?['ステージが替わっても残ります。']:[]),'この端末の記録に付くので、','ランキングをやめたり',NATIVE?'アプリを消したりすると、':'ブラウザのデータが消えたりすると、','バッジも消えます。']);
     body.append(bx);
@@ -497,14 +496,32 @@ async function renderBoard(body,my){
     const again=el('button','btn ghost','もう一度読む'); again.onclick=()=>{ tap(); openRank(); }; body.append(again);
   }
 }
-async function renderPrev(body,my,row){
+const md=(d)=>{ const [,m,dd]=String(d).split('-').map(Number); return `${m}/${dd}`; };
+async function renderPast(body,my){
+  const s=seasonInfo(), rows=s.prev;
+  if(!prevRow||!rows.some(p=>p.ver===prevRow.ver)) prevRow=rows[0]||null;
+  const row=prevRow;
+  if(!row){ body.append(el('p','rk-empty','締め切ったステージは、まだありません')); return; }
+  const lastWeek=p=>!!(p&&p.cid&&p===rows[0]);
+  const pick=()=>{
+    if(rows.length<2) return;
+    const box=el('div','rk-pastsel'); box.setAttribute('role','group'); box.setAttribute('aria-label','見るステージ');
+    for(const p of rows){
+      const on=p.ver===row.ver, b=el('button','rk-tab'+(on?' on':''),lastWeek(p)?'先週':`${md(p.from)}〜${p.to?md(p.to):''}`);
+      b.type='button'; b.setAttribute('aria-pressed',String(on));
+      if(lastWeek(p)) b.setAttribute('aria-label',`先週 ${spanText(p)}`);
+      b.onclick=()=>{ if(prevRow&&prevRow.ver===p.ver) return; tap(); prevRow=p; openRank(); };
+      box.append(b);
+    }
+    body.append(box);
+  };
   body.append(el('p','rk-empty','読み込み中…'));
-  const back=()=>{ const b=el('button','btn ghost','今週のランキングにもどる'); b.onclick=()=>{ tap(); rankTab='week'; openRank(); }; return b; };
   try{
     const r=await boardGet(row.ver,'all',BOARD_SIZE);
     if(my!==rankSeq) return;
     body.innerHTML='';
-    const sv=isObj(r.season)&&isDay(r.season.from)&&isDay(r.season.to)?r.season:row, week=!!row.cid;
+    pick();
+    const sv=isObj(r.season)&&isDay(r.season.from)&&isDay(r.season.to)?r.season:row, week=lastWeek(row);
     body.append(el('p','rk-lead',week?'先週の結果':`${spanText(sv)}の結果`));
     body.append(nbEl('p','rk-period rk-prevspan',week?[`${spanText(sv)}・`,`参加 ${r.total} 人`]:[`参加 ${r.total} 人`]));
     const top=Array.isArray(r.top)?r.top:[], none=week?'先週の記録はありません':'この期間の記録はありません';
@@ -515,13 +532,13 @@ async function renderPrev(body,my,row){
     }
     if(!top.length) body.append(el('p','rk-empty',none));
     else boardList(body,top);
-    body.append(back());
   }catch(e){
     if(my!==rankSeq) return;
     body.innerHTML='';
+    pick();
     body.append(el('p','rk-empty','つながりませんでした'));
-    const again=el('button','btn ghost','もう一度読む'); again.onclick=()=>{ tap(); openRank('prev'); };
-    body.append(again,back());
+    const again=el('button','btn ghost','もう一度読む'); again.onclick=()=>{ tap(); openRank(); };
+    body.append(again);
   }
 }
 function rowDetail(list,li,e){
@@ -704,7 +721,7 @@ function renderStore(){
     return;
   }
   const price=(store&&store.price)||'¥300';
-  body.append(el('p','st-lead','上のバナーと、3 回遊び終えるごとの全画面の広告が出なくなります。'),el('p','rk-small','遊べる内容は変わりません。買い切りで、そのあとお金はかかりません。'));
+  body.append(el('p','st-lead','上のバナーと、2 回遊び終えるごとの全画面の広告が出なくなります。'),el('p','rk-small','遊べる内容は変わりません。買い切りで、そのあとお金はかかりません。'));
   const buy=el('button','btn',storeBusy==='buy'?'購入しています…':`広告を消す（${price}）`); buy.disabled=!!storeBusy;
   buy.onclick=()=>storeRun('buy');
   const st=el('p','rk-status',storeMsg); st.hidden=!storeMsg; st.setAttribute('aria-live','polite');
@@ -943,7 +960,7 @@ function build(){
     $('storeSheet').addEventListener('click',e=>{ if(e.target===$('storeSheet')) closeStore(); });
     storeLink();
   }
-  if(NATIVE&&g&&g.quit&&g.canQuit){
+  if(g&&g.quit&&g.canQuit){
     const qb=el('button','iconbtn','×'); qb.id='psQuit'; qb.type='button'; qb.setAttribute('aria-label','ゲームをやめてタイトルへ'); qb.disabled=true;
     $('hud').append(qb); $('app').classList.add('ps-quit');
     $('app').insertAdjacentHTML('beforeend',QUIT_HTML);
@@ -989,7 +1006,7 @@ window.PS_WEB={
   runOfficial(){ try{ installWeeks(); return sendable(seasonInfo()); }catch(e){ return true; } },
   hold(on){ try{ if(g&&g.hold) g.hold(!!on); }catch(e){} },
   onTitle(){ last=null; sleepOK(); if($('rankSheet')) closeRank(); closeQuit(); if(reloadNow()) return; refreshMe(false); if(g){ askSeason(false); titleTick(); seasonNotice(seasonInfo()); } showToast(); },
-  onPhase(p){ toastAway(p); if(NATIVE){ quitButton(); if(!quitOK()) closeQuit(); } },
+  onPhase(p){ toastAway(p); quitButton(); if(!quitOK()) closeQuit(); },
   onStore(s){ if(!s) return; store=s; storeLink(); if($('storeSheet')&&!$('storeSheet').hidden&&!storeBusy) renderStore(); },
 };
 if(LOCAL){ window.PS_WEB._rank=Rank; window.PS_WEB._season={info:seasonInfo,ask:askSeason,clock,serverNow,installed}; }
