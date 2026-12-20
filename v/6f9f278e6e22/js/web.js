@@ -1,7 +1,7 @@
 (function(){
 'use strict';
 const NATIVE=window.PS_NATIVE||null;
-const WEB_VERSION='1.4.1';
+const WEB_VERSION='1.6.0';
 const SITE_URL='https://pourfect-sommelier.kumao.app/';
 const APP_URL='https://apps.apple.com/jp/app/id6834156070?pt=129314143&ct=web&mt=8';
 const IOS_DEVICE=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
@@ -344,6 +344,7 @@ function onResult(o){
   $('rkOpen').hidden=!over; $('psShare').hidden=!over; $('psRow').hidden=!over; setStatus('');
   if(over){ lastCleared=o.cleared||0; persist(); sleepOK(); }
   if(over&&NATIVE&&NATIVE.gameOver){ try{ NATIVE.gameOver(); }catch(e){} }
+  if(over) adSchedule(); else adRemove();
   last=null; Rank.lastSent=null;
   if(!over) return;
   const rs=runStart&&runStart.play===o.season?runStart:null;
@@ -359,6 +360,108 @@ function onResult(o){
   }
   refreshResultButton();
 }
+const AD_CLIENT='ca-pub-1901596643210055', AD_SLOT='3141839391', AD_HOST='pourfect-sommelier.kumao.app', AD_W=320;
+const AD_SRC=`https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${AD_CLIENT}`;
+const AD_SAMPLE=!NATIVE&&LOCAL&&new URLSearchParams(location.search).has('adtest');
+const ADS=!NATIVE&&(AD_SAMPLE||location.protocol==='https:'&&location.hostname===AD_HOST);
+let adBox=null, adTimer=0, adObs=null, adScript=null, adReady=false, adPending=null, adRefitT=0, adWait=0;
+const overShown=()=>!!g&&g.phase()==='result'&&!$('result').hidden&&!$('psRow').hidden;
+function adLoad(fn){
+  if(adReady){ fn(); return; }
+  adPending=fn; if(adScript) return;
+  adScript=document.createElement('script'); adScript.async=true; adScript.src=AD_SRC; adScript.crossOrigin='anonymous';
+  adScript.onload=()=>{ adReady=true; const f=adPending; adPending=null; if(f) f(); };
+  adScript.onerror=()=>{ if(adScript) adScript.remove(); adScript=null; adPending=null; adRemove(true); };
+  document.head.appendChild(adScript);
+}
+function adRemove(ease){
+  clearTimeout(adTimer); adTimer=0; adPending=null; clearTimeout(adRefitT); adRefitT=0; clearTimeout(adWait); adWait=0;
+  if(adObs){ adObs.disconnect(); adObs=null; }
+  const c=$('result'); if(c){ c.style.maxHeight=''; c.classList.remove('ps-ad-capped'); }
+  const box=adBox; adBox=null; if(!box) return;
+  if(ease&&box.classList.contains('top')&&box.classList.contains('on')){ box.classList.remove('on'); setTimeout(()=>box.remove(),500); }
+  else box.remove();
+}
+function adSchedule(){
+  adRemove(); if(!ADS) return;
+  let n=0;
+  const tick=()=>{
+    adTimer=0; if(!overShown()) return;
+    const rs=$('rankSheet'); if(rs&&!rs.hidden){ adTimer=setTimeout(tick,300); return; }
+    const c=$('result'), moving=c.getAnimations?c.getAnimations({subtree:true}).some(a=>{ const t=a.effect&&a.effect.getTiming?a.effect.getTiming():null; return !t||t.iterations!==Infinity; }):false;
+    if((moving||!c.classList.contains('open'))&&++n<34){ adTimer=setTimeout(tick,100); return; }
+    adShow();
+  };
+  adTimer=setTimeout(tick,650);
+}
+function adShow(){
+  const card=$('result');
+  if(card.clientWidth<AD_W||navigator.onLine===false) return;
+  const box=el('div','ps-ad top'), clip=el('div'), pad=el('div','ps-ad-pad');
+  box.id='psAd'; box.setAttribute('role','complementary'); box.setAttribute('aria-label','広告');
+  pad.append(el('p','ps-ad-lab','広告'));
+  let slot;
+  if(AD_SAMPLE) slot=el('div','ps-ad-sample','広告 320×100（見本）');
+  else{
+    slot=document.createElement('ins'); slot.className='adsbygoogle'; slot.style.cssText='display:inline-block;width:320px;height:100px';
+    slot.setAttribute('data-ad-client',AD_CLIENT); slot.setAttribute('data-ad-slot',AD_SLOT);
+  }
+  pad.append(slot); clip.append(pad); box.append(clip);
+  card.prepend(box);
+  adBox=box;
+  if(!adFitTop(card,box)) adBelow(card,box);
+  const open=()=>{
+    adWait=0; if(adBox!==box) return;
+    const rs=$('rankSheet'); if(rs&&!rs.hidden){ adWait=setTimeout(open,300); return; }
+    if(box.classList.contains('top')&&!adFitTop(card,box)) adBelow(card,box);
+    if(box.classList.contains('top')){ void box.offsetHeight; box.classList.add('on'); }
+    if(typeof ResizeObserver!=='undefined'){
+      const hs=new Map();
+      adObs=new ResizeObserver(es=>{
+        let ch=false; for(const e of es){ const h=e.target.offsetHeight; if(hs.get(e.target)!==h){ hs.set(e.target,h); ch=true; } }
+        if(ch) adRefit();
+      });
+      for(const c of card.children) if(c!==box){ hs.set(c,c.offsetHeight); adObs.observe(c); }
+    }
+    if(AD_SAMPLE) return;
+    try{ (window.adsbygoogle=window.adsbygoogle||[]).push({}); }catch(e){ adRemove(true); return; }
+    if(typeof MutationObserver!=='undefined') new MutationObserver((m,o)=>{ if(slot.getAttribute('data-ad-status')==='unfilled'){ o.disconnect(); if(adBox===box) adRemove(true); } })
+      .observe(slot,{attributes:true,attributeFilter:['data-ad-status']});
+    if(box.classList.contains('top')) adWait=setTimeout(()=>{ adWait=0; if(adBox===box&&slot.getAttribute('data-ad-status')!=='filled') adRemove(true); },10000);
+  };
+  if(AD_SAMPLE) open(); else adLoad(open);
+}
+function adFitTop(card,box){
+  box.classList.add('still','measure');
+  const ok=card.scrollHeight<=card.clientHeight+1&&card.getBoundingClientRect().top>=adHudBottom()+8;
+  box.classList.remove('measure'); void box.offsetHeight; box.classList.remove('still');
+  return ok;
+}
+function adHudBottom(){
+  let b=0;
+  for(const e of [$('hud')&&$('hud').querySelector('.hrow'),$('btnSound'),$('psQuit')]){ if(!e) continue; const r=e.getBoundingClientRect(); if(r.height>0) b=Math.max(b,r.bottom); }
+  return b;
+}
+function adBelow(card,box){
+  box.classList.remove('top'); box.classList.add('below','still','on');
+  card.append(box); adCap(card,box);
+  void box.offsetHeight; box.classList.remove('still');
+}
+function adCap(card,box){
+  const st=card.scrollTop;
+  card.classList.add('ps-ad-capped'); card.style.maxHeight=''; box.style.display='none';
+  const h=card.offsetHeight; box.style.display='';
+  card.style.maxHeight=h+'px'; card.scrollTop=st;
+}
+function adRefit(){
+  clearTimeout(adRefitT); adRefitT=0;
+  const card=$('result'), box=adBox; if(!box) return;
+  if(card.clientWidth<AD_W){ adRemove(true); return; }
+  if(box.classList.contains('below')){ adCap(card,box); return; }
+  if(box.getAnimations&&box.getAnimations().length){ adRefitT=setTimeout(adRefit,500); return; }
+  if(!adFitTop(card,box)) adRemove(true);
+}
+window.addEventListener('resize',()=>adRefit());
 async function share(){
   const url=(NATIVE&&NATIVE.shareURL)||SITE_URL;
   const text=lastCleared>0?`Pourfect Sommelier で ${lastCleared} 組のお客様にご満足いただけました。\n${url}`:`ボトルのワインを、人数分ぴったりに注ぎ分ける「Pourfect Sommelier」。\n${url}`, data={text};
@@ -415,7 +518,7 @@ function openRank(view){
   const my=++rankSeq, sheet=$('rankSheet');
   if(sheet.hidden){ behind=Array.from($('app').children).filter(c=>c!==sheet&&!c.inert); for(const c of behind) c.inert=true; }
   if(sheet.hidden&&rankTab==='past') rankTab='today';
-  sheet.hidden=false;
+  sheet.hidden=false; $('app').classList.add('ps-rk-open');
   const body=$('rankBody'); body.innerHTML=''; body.scrollTop=0;
   if(!tabsNow().some(([id])=>id===rankTab)) rankTab='today';
   const boardView=!(view==='join'||view==='rename'||view==='restore')&&!(!view&&Rank.needsTerms);
@@ -428,7 +531,7 @@ function openRank(view){
   if(!sheet.contains(document.activeElement)){ const b=sheet.querySelector('button'); if(b) b.focus({preventScroll:true}); }
 }
 function closeRank(){
-  rankSeq++; $('rankSheet').hidden=true;
+  rankSeq++; $('rankSheet').hidden=true; $('app').classList.remove('ps-rk-open');
   for(const c of behind) c.inert=false;
   behind=[];
   if(resultOpen()) refreshResultButton();
@@ -721,7 +824,7 @@ function renderStore(){
     return;
   }
   const price=(store&&store.price)||'¥300';
-  body.append(el('p','st-lead','上のバナーと、3 回遊び終えるごとの全画面の広告が出なくなります。'),el('p','rk-small','遊べる内容は変わりません。買い切りで、そのあとお金はかかりません。'));
+  body.append(el('p','st-lead','上のバナーと、2 回遊び終えるごとの全画面の広告が出なくなります。'),el('p','rk-small','遊べる内容は変わりません。買い切りで、そのあとお金はかかりません。'));
   const buy=el('button','btn',storeBusy==='buy'?'購入しています…':`広告を消す（${price}）`); buy.disabled=!!storeBusy;
   buy.onclick=()=>storeRun('buy');
   const st=el('p','rk-status',storeMsg); st.hidden=!storeMsg; st.setAttribute('aria-live','polite');
@@ -960,7 +1063,7 @@ function build(){
     $('storeSheet').addEventListener('click',e=>{ if(e.target===$('storeSheet')) closeStore(); });
     storeLink();
   }
-  if(NATIVE&&g&&g.quit&&g.canQuit){
+  if(g&&g.quit&&g.canQuit){
     const qb=el('button','iconbtn','×'); qb.id='psQuit'; qb.type='button'; qb.setAttribute('aria-label','ゲームをやめてタイトルへ'); qb.disabled=true;
     $('hud').append(qb); $('app').classList.add('ps-quit');
     $('app').insertAdjacentHTML('beforeend',QUIT_HTML);
@@ -1002,11 +1105,11 @@ window.PS_WEB={
   dayNow(){ try{ return jstDay(serverNow()); }catch(e){ return jstDay(Date.now()); } },
   onResult,
   haptic:NATIVE?(name,p)=>{ try{ NATIVE.haptic(name,p); }catch(e){} }:undefined,
-  onRunStart(){ try{ installWeeks(); runStart=seasonInfo(); }catch(e){ runStart=null; } if(NATIVE){ try{ NATIVE.runStart(!!(g&&g.soundOn&&g.soundOn())); }catch(e){} } },
+  onRunStart(){ adRemove(); try{ installWeeks(); runStart=seasonInfo(); }catch(e){ runStart=null; } if(NATIVE){ try{ NATIVE.runStart(!!(g&&g.soundOn&&g.soundOn())); }catch(e){} } },
   runOfficial(){ try{ installWeeks(); return sendable(seasonInfo()); }catch(e){ return true; } },
   hold(on){ try{ if(g&&g.hold) g.hold(!!on); }catch(e){} },
-  onTitle(){ last=null; sleepOK(); if($('rankSheet')) closeRank(); closeQuit(); if(reloadNow()) return; refreshMe(false); if(g){ askSeason(false); titleTick(); seasonNotice(seasonInfo()); } showToast(); },
-  onPhase(p){ toastAway(p); if(NATIVE){ quitButton(); if(!quitOK()) closeQuit(); } },
+  onTitle(){ last=null; adRemove(); sleepOK(); if($('rankSheet')) closeRank(); closeQuit(); if(reloadNow()) return; refreshMe(false); if(g){ askSeason(false); titleTick(); seasonNotice(seasonInfo()); } showToast(); },
+  onPhase(p){ toastAway(p); quitButton(); if(!quitOK()) closeQuit(); },
   onStore(s){ if(!s) return; store=s; storeLink(); if($('storeSheet')&&!$('storeSheet').hidden&&!storeBusy) renderStore(); },
 };
 if(LOCAL){ window.PS_WEB._rank=Rank; window.PS_WEB._season={info:seasonInfo,ask:askSeason,clock,serverNow,installed}; }
